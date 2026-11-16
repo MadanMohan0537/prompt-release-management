@@ -15,3 +15,14 @@ jobs:
       - run: python -m pip install -e .
       - run: python -m unittest discover -s tests -v
       - run: python -m promptharbor.cli --json report.json --csv audit.csv
+      - run: |
+          python - <<'PY'
+          import json
+          report = json.load(open('report.json'))
+          evidence = report['segment_guardrail']
+          assert evidence['acceptance_passed']
+          assert evidence['aggregate_within_tolerance']
+          assert evidence['decision']['decision'] == 'rollback'
+          assert evidence['decision']['failed_segments'] == ['enterprise']
+          PY
+

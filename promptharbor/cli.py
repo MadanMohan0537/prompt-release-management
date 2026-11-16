@@ -16,7 +16,25 @@ def demo() -> tuple[dict, Registry]:
     decision = manager.observe_report(samples)
     rolled_back = decision["decision"] == "rollback"
     canary_count = sum(s.version == "1.1.0" for s in samples)
-    return {"product":"PromptHarbor","stable":"1.0.0","candidate":"1.1.0","requests":len(samples),"canary_requests":canary_count,"rolled_back":rolled_back,"canary_decision":decision,"diff":registry.diff("1.0.0","1.1.0")}, registry
+    segment_registry = Registry()
+    segment_manager = ReleaseManager(segment_registry)
+    segment_manager.stable = "stable"
+    segment_manager.candidate = "candidate"
+    segment_samples = []
+    for segment, stable_quality, candidate_quality in (
+        ("standard", .82, 1.0),
+        ("enterprise", .90, .64),
+    ):
+        segment_samples.extend(Sample(f"{segment}-s-{i}", "stable", stable_quality, segment) for i in range(40))
+        segment_samples.extend(Sample(f"{segment}-c-{i}", "candidate", candidate_quality, segment) for i in range(40))
+    aggregate_drop = (
+        sum(s.quality for s in segment_samples if s.version == "stable") / 80
+        - sum(s.quality for s in segment_samples if s.version == "candidate") / 80
+    )
+    segment_decision = segment_manager.observe_segments_report(
+        segment_samples, ("standard", "enterprise")
+    )
+    return {"product":"PromptHarbor","stable":"1.0.0","candidate":"1.1.0","requests":len(samples),"canary_requests":canary_count,"rolled_back":rolled_back,"canary_decision":decision,"segment_guardrail":{"aggregate_drop":round(aggregate_drop,6),"aggregate_within_tolerance":aggregate_drop <= .05,"decision":segment_decision,"acceptance_passed":aggregate_drop <= .05 and segment_decision["decision"] == "rollback" and segment_decision["failed_segments"] == ["enterprise"]},"diff":registry.diff("1.0.0","1.1.0")}, registry
 
 def main() -> None:
     p=argparse.ArgumentParser(); p.add_argument("--json", type=Path); p.add_argument("--csv", type=Path); args=p.parse_args()

@@ -20,10 +20,11 @@ A prompt edit is rarely just text. Model parameters, retrieval settings, and too
 - Deterministic percentage canaries with stable user routing
 - Quality-drop monitor with automatic rollback and audit events
 - Confidence-aware sequential canary decisions with cohort sample floors, one-sided lower bounds, and a bounded look budget
+- Confidence-bounded segment guardrails with declared slices, per-segment sample floors, multiplicity spending, and denominator-rich rollback evidence
 - Explicit insufficient-data gaps and manual-review state after the sequential budget is exhausted
 - JSON release report and CSV audit export
 - Reproducible synthetic 10% canary; no API keys or paid services
-- 23 tests and a Python 3.11–3.13 CI matrix
+- 31 tests and a Python 3.11–3.13 CI matrix
 
 ## Quick start
 
@@ -54,9 +55,19 @@ The test suite takes valid evidence and independently changes the prompt, model 
 
 The predeclared policy requires at least 30 samples in each cohort, limits a canary to 20 statistical looks, and divides a 5% family error budget across those looks. A deterministic 200-trial equal-quality simulation remains within the declared false-rollback budget. A noisy fixture whose point estimate exceeds the 5% drop threshold continues because its confidence bound is inconclusive; the seeded 37-point regression rolls back with 894 stable and 106 candidate samples.
 
+## Segment-guardrail experiment
+
+The frozen fixture declares `standard` and `enterprise` before evaluation. The
+standard segment improves enough that the aggregate quality drop stays within
+the 5% tolerance, while enterprise quality falls by 26 points. PromptHarbor
+requires 20 samples per cohort and divides the sequential error budget across
+both segments. It rolls back on the confidence-bounded enterprise regression
+and records both cohort denominators. This demonstrates concentrated-regression
+detection; it does not validate these segments as lawful or sufficient.
+
 ## Design boundaries
 
-This is a portfolio-scale policy engine, not a production control plane. Metrics are supplied by callers; the demo uses synthetic quality scores. Storage is in memory, authentication is represented by actor strings, approval policy is single-reviewer, and semantic versions are validated but not ordered. The normal approximation and Bonferroni look budget are transparent controls, not a substitute for a production experiment design. See [Method and limitations](docs/METHOD.md), [feature backlog](docs/BACKLOG.md), and [rotation progress](docs/PROGRESS.md).
+This is a portfolio-scale policy engine, not a production control plane. Metrics and segment labels are supplied by callers; the demo uses synthetic quality scores. Storage is in memory, authentication is represented by actor strings, approval policy is single-reviewer, and semantic versions are validated but not ordered. The normal approximation and Bonferroni look budget are transparent controls, not a substitute for a production experiment design. See [Method and limitations](docs/METHOD.md), [feature backlog](docs/BACKLOG.md), and [rotation progress](docs/PROGRESS.md).
 
 ## Repository map
 

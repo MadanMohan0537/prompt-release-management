@@ -50,10 +50,13 @@ class Sample:
     route_key: str
     version: str
     quality: float
+    segment: str = "all"
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.quality) or not 0 <= self.quality <= 1:
             raise ValueError("quality must be finite and between 0 and 1")
+        if not self.segment.strip():
+            raise ValueError("segment must be non-empty")
 
 @dataclass
 class Version:
@@ -209,4 +212,86 @@ class ReleaseManager:
     def observe(self, samples: list[Sample], max_drop: float = .05) -> bool:
         """Backward-compatible boolean wrapper around the evidence report."""
         return self.observe_report(samples, max_drop)["decision"] == "rollback"
+
+    def observe_segments_report(
+        self,
+        samples: list[Sample],
+        segments: tuple[str, ...],
+        *,
+        max_drop: float = .05,
+        minimum_segment_samples: int = 20,
+    ) -> dict[str, Any]:
+        """Evaluate declared segments without letting aggregate quality hide harm."""
+        if not segments or any(not segment.strip() for segment in segments):
+            raise ValueError("at least one non-empty segment is required")
+        if len(set(segments)) != len(segments):
+            raise ValueError("segments must be unique")
+        if minimum_segment_samples < 2:
+            raise ValueError("minimum_segment_samples must be at least 2")
+        if not 0 <= max_drop <= 1:
+            raise ValueError("max_drop must be between 0 and 1")
+        if not self.candidate or not self.stable:
+            return {"decision": "inactive", "reason": "stable and candidate versions are required"}
+        if self.observation_looks >= self.maximum_looks:
+            return {"decision": "manual_review", "reason": "maximum sequential looks exhausted"}
+
+        self.observation_looks += 1
+        alpha_per_test = self.family_error_rate / (self.maximum_looks * len(segments))
+        critical_value = NormalDist().inv_cdf(1 - alpha_per_test)
+        rows = []
+        for segment in segments:
+            stable = [s.quality for s in samples if s.version == self.stable and s.segment == segment]
+            candidate = [s.quality for s in samples if s.version == self.candidate and s.segment == segment]
+            base = {
+                "segment": segment,
+                "stable_samples": len(stable),
+                "candidate_samples": len(candidate),
+                "minimum_segment_samples": minimum_segment_samples,
+                "additional_stable_needed": max(0, minimum_segment_samples - len(stable)),
+                "additional_candidate_needed": max(0, minimum_segment_samples - len(candidate)),
+            }
+            if len(stable) < minimum_segment_samples or len(candidate) < minimum_segment_samples:
+                rows.append({**base, "decision": "insufficient_data"})
+                continue
+            drop = mean(stable) - mean(candidate)
+            standard_error = math.sqrt(variance(stable) / len(stable) + variance(candidate) / len(candidate))
+            lower_bound = drop - critical_value * standard_error
+            rows.append({
+                **base,
+                "decision": "rollback" if lower_bound > max_drop else "continue",
+                "observed_drop": round(drop, 6),
+                "standard_error": round(standard_error, 6),
+                "one_sided_lower_bound": round(lower_bound, 6),
+            })
+
+        failed = [row for row in rows if row["decision"] == "rollback"]
+        insufficient = [row for row in rows if row["decision"] == "insufficient_data"]
+        decision = "rollback" if failed else "insufficient_data" if insufficient else "continue"
+        report = {
+            "decision": decision,
+            "look": self.observation_looks,
+            "maximum_looks": self.maximum_looks,
+            "family_error_rate": self.family_error_rate,
+            "declared_segments": len(segments),
+            "alpha_per_test": round(alpha_per_test, 8),
+            "max_drop": max_drop,
+            "segments": rows,
+            "failed_segments": [row["segment"] for row in failed],
+            "insufficient_segments": [row["segment"] for row in insufficient],
+        }
+        if failed:
+            failed_version = self.candidate
+            self.candidate, self.percent = None, 0
+            self.registry._log(
+                "segment_auto_rollback",
+                failed_version,
+                "monitor",
+                failed_segments=report["failed_segments"],
+                declared_segments=len(segments),
+                alpha_per_test=report["alpha_per_test"],
+                segment_evidence=rows,
+                look=self.observation_looks,
+            )
+        self.last_observation = report
+        return report
 
