@@ -24,5 +24,10 @@ jobs:
           assert evidence['aggregate_within_tolerance']
           assert evidence['decision']['decision'] == 'rollback'
           assert evidence['decision']['failed_segments'] == ['enterprise']
+          compatibility = report['rollback_compatibility']
+          assert compatibility['acceptance_passed']
+          assert compatibility['decision'] == 'block'
+          assert compatibility['replay_total'] == 1
+          assert compatibility['replay_failures'] == 1
           PY
 

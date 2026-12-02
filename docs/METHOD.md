@@ -23,6 +23,20 @@ causes rollback; an under-covered declared segment produces an evidence hold
 with exact sample gaps. The seeded fixture keeps aggregate drop at 4% while the
 enterprise segment drops 26 points, so only the segment guardrail catches it.
 
+## Rollback compatibility rule
+
+Before offering an older bundle, PromptHarbor compares its stored tool contracts
+with the current contracts. Removed tools, newly required arguments, and changed
+argument types are blocking static findings. Sanitized historical calls are then
+validated against the current contract; every case records its identifier,
+result, and errors. Any static finding or replay failure blocks the preview.
+
+The frozen experiment renames required argument `q` to `query`. The static check
+finds the new requirement and the stored call fails replay, so rollback is
+blocked with 1 failure from 1 case. An unchanged-contract control is allowed.
+The threshold was fixed before execution: every seeded breaking change must
+block and the compatible control must pass.
+
 ## Assumptions
 
 - The caller supplies trustworthy, comparable metric samples.
@@ -42,7 +56,8 @@ enterprise segment drops 26 points, so only the segment guardrail catches it.
 - Flat multiplicity spending becomes conservative as declared segments grow, and overlapping segments violate simple independence intuitions even though the Bonferroni bound remains conservative.
 - Passing declared segments does not cover undeclared or intersectional harms; post-hoc segment hunting also invalidates the predeclared error budget.
 - Narrow dependency scopes reduce retesting but can legitimize stale evidence when chosen incorrectly.
-- Rollback compatibility is not checked; restoring an older prompt against a changed tool contract may fail.
+- Compatibility supports only object properties, required fields, primitive types, and `additionalProperties: false`; it does not execute tools, resolve schema references, or prove semantic compatibility.
+- Replay quality depends on representative, privacy-reviewed historical calls; stale or sparse cases can miss real failures.
 
 ## Success criteria for this MVP
 
@@ -51,5 +66,6 @@ enterprise segment drops 26 points, so only the segment guardrail catches it.
 - A synthetic harmful candidate receives a bounded cohort and is automatically removed.
 - Inconclusive or undersized canaries do not roll back, and repeated looks cannot exceed the declared budget.
 - A seeded segment regression rolls back even when aggregate quality remains within tolerance, with cohort denominators preserved.
+- A renamed required tool argument blocks rollback in both static and replay checks, while an unchanged-contract control passes.
 - The full decision trail exports without external services.
 

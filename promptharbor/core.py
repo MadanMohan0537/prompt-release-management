@@ -46,6 +46,89 @@ class Evidence:
         return self.bundle_digest == bundle.digest and self.cases > 0 and self.score >= minimum
 
 @dataclass(frozen=True)
+class ToolReplay:
+    """A sanitized historical tool call used to exercise a rollback contract."""
+    tool: str
+    arguments: dict[str, Any]
+    case_id: str
+
+def _tool_map(tools: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    result: dict[str, dict[str, Any]] = {}
+    for tool in tools:
+        name = tool.get("name")
+        schema = tool.get("schema")
+        if not isinstance(name, str) or not name or not isinstance(schema, dict):
+            raise ValueError("each tool requires a non-empty name and object schema")
+        if name in result:
+            raise ValueError(f"duplicate tool contract: {name}")
+        result[name] = schema
+    return result
+
+def _validate_arguments(arguments: dict[str, Any], schema: dict[str, Any]) -> list[str]:
+    """Validate the small JSON-Schema subset used by the compatibility preview."""
+    properties = schema.get("properties", {})
+    required = schema.get("required", [])
+    if not isinstance(properties, dict) or not isinstance(required, list):
+        return ["invalid contract: properties must be an object and required must be a list"]
+    errors = [f"missing required argument: {name}" for name in required if name not in arguments]
+    type_map = {"string": str, "number": (int, float), "integer": int, "boolean": bool, "object": dict, "array": list}
+    for name, value in arguments.items():
+        definition = properties.get(name)
+        if definition is None:
+            if schema.get("additionalProperties") is False:
+                errors.append(f"unexpected argument: {name}")
+            continue
+        expected = definition.get("type") if isinstance(definition, dict) else None
+        if expected in type_map and (not isinstance(value, type_map[expected]) or expected in {"number", "integer"} and isinstance(value, bool)):
+            errors.append(f"argument {name} must be {expected}")
+    return errors
+
+def preview_tool_rollback(
+    rollback_tools: list[dict[str, Any]],
+    current_tools: list[dict[str, Any]],
+    replay_cases: list[ToolReplay],
+) -> dict[str, Any]:
+    """Explain whether historical calls remain valid against current contracts.
+
+    Static checks are deliberately paired with replay cases: compatibility of a
+    schema subset is useful evidence, not a claim of semantic compatibility.
+    """
+    old, current = _tool_map(rollback_tools), _tool_map(current_tools)
+    issues: list[dict[str, str]] = []
+    for name, old_schema in old.items():
+        if name not in current:
+            issues.append({"tool": name, "kind": "removed_tool", "detail": "tool is absent from current contracts"})
+            continue
+        new_schema = current[name]
+        old_required = set(old_schema.get("required", []))
+        new_required = set(new_schema.get("required", []))
+        for argument in sorted(new_required - old_required):
+            issues.append({"tool": name, "kind": "new_required_argument", "detail": argument})
+        old_properties = old_schema.get("properties", {})
+        new_properties = new_schema.get("properties", {})
+        for argument in sorted(set(old_properties) & set(new_properties)):
+            old_type = old_properties[argument].get("type") if isinstance(old_properties[argument], dict) else None
+            new_type = new_properties[argument].get("type") if isinstance(new_properties[argument], dict) else None
+            if old_type and new_type and old_type != new_type:
+                issues.append({"tool": name, "kind": "argument_type_changed", "detail": f"{argument}: {old_type} -> {new_type}"})
+
+    replay_results = []
+    for case in replay_cases:
+        errors = ["tool is absent from current contracts"] if case.tool not in current else _validate_arguments(case.arguments, current[case.tool])
+        replay_results.append({"case_id": case.case_id, "tool": case.tool, "passed": not errors, "errors": errors})
+    failed_replays = [row["case_id"] for row in replay_results if not row["passed"]]
+    return {
+        "decision": "block" if issues or failed_replays else "allow",
+        "static_issues": issues,
+        "static_issue_count": len(issues),
+        "replay_cases": replay_results,
+        "replay_total": len(replay_results),
+        "replay_failures": len(failed_replays),
+        "failed_replay_ids": failed_replays,
+        "limitations": "Schema and sanitized replay checks do not prove semantic compatibility.",
+    }
+
+@dataclass(frozen=True)
 class Sample:
     route_key: str
     version: str
@@ -98,6 +181,24 @@ class Registry:
         a = json.dumps(asdict(self.versions[old].bundle), indent=2, sort_keys=True).splitlines()
         b = json.dumps(asdict(self.versions[new].bundle), indent=2, sort_keys=True).splitlines()
         return "\n".join(unified_diff(a, b, fromfile=old, tofile=new, lineterm=""))
+
+    def preview_rollback(self, rollback_version: str, current_version: str, replay_cases: list[ToolReplay]) -> dict[str, Any]:
+        report = preview_tool_rollback(
+            self.versions[rollback_version].bundle.tools,
+            self.versions[current_version].bundle.tools,
+            replay_cases,
+        )
+        self._log(
+            "rollback_compatibility_preview",
+            rollback_version,
+            "system",
+            current_version=current_version,
+            decision=report["decision"],
+            static_issue_count=report["static_issue_count"],
+            replay_total=report["replay_total"],
+            replay_failures=report["replay_failures"],
+        )
+        return report
 
     def _log(self, event: str, version: str, actor: str, **details: Any) -> None:
         self.audit.append({"at": _now(), "event": event, "version": version, "actor": actor, **details})

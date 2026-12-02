@@ -21,10 +21,11 @@ A prompt edit is rarely just text. Model parameters, retrieval settings, and too
 - Quality-drop monitor with automatic rollback and audit events
 - Confidence-aware sequential canary decisions with cohort sample floors, one-sided lower bounds, and a bounded look budget
 - Confidence-bounded segment guardrails with declared slices, per-segment sample floors, multiplicity spending, and denominator-rich rollback evidence
+- Rollback compatibility preview with explainable tool-schema checks and sanitized historical-call replay
 - Explicit insufficient-data gaps and manual-review state after the sequential budget is exhausted
 - JSON release report and CSV audit export
 - Reproducible synthetic 10% canary; no API keys or paid services
-- 31 tests and a Python 3.11–3.13 CI matrix
+- 37 tests and a Python 3.11–3.13 CI matrix
 
 ## Quick start
 
@@ -65,9 +66,17 @@ both segments. It rolls back on the confidence-bounded enterprise regression
 and records both cohort denominators. This demonstrates concentrated-regression
 detection; it does not validate these segments as lawful or sufficient.
 
+## Rollback-compatibility experiment
+
+The frozen fixture stores a historical `search(q: string)` call, then changes
+the current contract to require `query`. The preview identifies the new required
+argument, replays the stored call, and blocks rollback with **1/1** replay failure.
+An unchanged-contract control is allowed. Static findings, per-case errors, and
+denominators remain separate because these checks cannot prove semantic safety.
+
 ## Design boundaries
 
-This is a portfolio-scale policy engine, not a production control plane. Metrics and segment labels are supplied by callers; the demo uses synthetic quality scores. Storage is in memory, authentication is represented by actor strings, approval policy is single-reviewer, and semantic versions are validated but not ordered. The normal approximation and Bonferroni look budget are transparent controls, not a substitute for a production experiment design. See [Method and limitations](docs/METHOD.md), [feature backlog](docs/BACKLOG.md), and [rotation progress](docs/PROGRESS.md).
+This is a portfolio-scale policy engine, not a production control plane. Metrics and segment labels are supplied by callers; the demo uses synthetic quality scores. Storage is in memory, authentication is represented by actor strings, approval policy is single-reviewer, and semantic versions are validated but not ordered. Compatibility checking supports a documented JSON-Schema subset and sanitized replays, not live tool execution. The normal approximation and Bonferroni look budget are transparent controls, not a substitute for a production experiment design. See [Method and limitations](docs/METHOD.md), [feature backlog](docs/BACKLOG.md), and [rotation progress](docs/PROGRESS.md).
 
 ## Repository map
 
