@@ -2,6 +2,7 @@
 import argparse, csv, json
 from pathlib import Path
 from .core import Bundle, Evidence, Registry, ReleaseManager, Sample, ToolReplay
+from .replay import paired_replay_experiment
 
 def demo() -> tuple[dict, Registry]:
     registry = Registry()
@@ -40,7 +41,7 @@ def demo() -> tuple[dict, Registry]:
     compatibility_registry.register("2.0.0", old_contract, "pm", "Stored rollback target")
     compatibility_registry.register("3.0.0", current_contract, "pm", "Rename search argument")
     compatibility = compatibility_registry.preview_rollback("2.0.0", "3.0.0", [ToolReplay("search", {"q":"release evidence"}, "stored-search-1")])
-    return {"product":"PromptHarbor","stable":"1.0.0","candidate":"1.1.0","requests":len(samples),"canary_requests":canary_count,"rolled_back":rolled_back,"canary_decision":decision,"segment_guardrail":{"aggregate_drop":round(aggregate_drop,6),"aggregate_within_tolerance":aggregate_drop <= .05,"decision":segment_decision,"acceptance_passed":aggregate_drop <= .05 and segment_decision["decision"] == "rollback" and segment_decision["failed_segments"] == ["enterprise"]},"rollback_compatibility":{"decision":compatibility["decision"],"static_issue_count":compatibility["static_issue_count"],"replay_total":compatibility["replay_total"],"replay_failures":compatibility["replay_failures"],"acceptance_passed":compatibility["decision"] == "block" and compatibility["replay_failures"] == 1},"diff":registry.diff("1.0.0","1.1.0")}, registry
+    return {"product":"PromptHarbor","stable":"1.0.0","candidate":"1.1.0","requests":len(samples),"canary_requests":canary_count,"rolled_back":rolled_back,"canary_decision":decision,"segment_guardrail":{"aggregate_drop":round(aggregate_drop,6),"aggregate_within_tolerance":aggregate_drop <= .05,"decision":segment_decision,"acceptance_passed":aggregate_drop <= .05 and segment_decision["decision"] == "rollback" and segment_decision["failed_segments"] == ["enterprise"]},"rollback_compatibility":{"decision":compatibility["decision"],"static_issue_count":compatibility["static_issue_count"],"replay_total":compatibility["replay_total"],"replay_failures":compatibility["replay_failures"],"acceptance_passed":compatibility["decision"] == "block" and compatibility["replay_failures"] == 1},"paired_replay_canary":paired_replay_experiment(),"diff":registry.diff("1.0.0","1.1.0")}, registry
 
 def main() -> None:
     p=argparse.ArgumentParser(); p.add_argument("--json", type=Path); p.add_argument("--csv", type=Path); args=p.parse_args()

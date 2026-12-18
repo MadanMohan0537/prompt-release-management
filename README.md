@@ -22,10 +22,11 @@ A prompt edit is rarely just text. Model parameters, retrieval settings, and too
 - Confidence-aware sequential canary decisions with cohort sample floors, one-sided lower bounds, and a bounded look budget
 - Confidence-bounded segment guardrails with declared slices, per-segment sample floors, multiplicity spending, and denominator-rich rollback evidence
 - Rollback compatibility preview with explainable tool-schema checks and sanitized historical-call replay
+- Paired replay canary with strict request-key matching, unmatched-case evidence holds, paired confidence bounds, and explicit replay denominators
 - Explicit insufficient-data gaps and manual-review state after the sequential budget is exhausted
 - JSON release report and CSV audit export
 - Reproducible synthetic 10% canary; no API keys or paid services
-- 37 tests and a Python 3.11–3.13 CI matrix
+- 44 tests and a Python 3.11–3.13 CI matrix
 
 ## Quick start
 
@@ -74,14 +75,25 @@ argument, replays the stored call, and blocks rollback with **1/1** replay failu
 An unchanged-contract control is allowed. Static findings, per-case errors, and
 denominators remain separate because these checks cannot prove semantic safety.
 
+## Paired-replay experiment
+
+The frozen traffic-mix fixture gives the live stable cohort a mean score of
+0.90 and the candidate cohort 0.70. That unmatched comparison would roll back
+on a 20-point drop. Replaying the same 40 request keys through both versions
+produces a paired drop of zero and correctly continues. A second 40-pair
+fixture seeds a genuine 20-point within-request regression and rolls back.
+Every request must have both outcomes; unmatched keys create an evidence hold,
+and undersized cohorts report the exact additional-pair gap.
+
 ## Design boundaries
 
-This is a portfolio-scale policy engine, not a production control plane. Metrics and segment labels are supplied by callers; the demo uses synthetic quality scores. Storage is in memory, authentication is represented by actor strings, approval policy is single-reviewer, and semantic versions are validated but not ordered. Compatibility checking supports a documented JSON-Schema subset and sanitized replays, not live tool execution. The normal approximation and Bonferroni look budget are transparent controls, not a substitute for a production experiment design. See [Method and limitations](docs/METHOD.md), [feature backlog](docs/BACKLOG.md), and [rotation progress](docs/PROGRESS.md).
+This is a portfolio-scale policy engine, not a production control plane. Metrics and segment labels are supplied by callers; the demo uses synthetic quality scores. Storage is in memory, authentication is represented by actor strings, approval policy is single-reviewer, and semantic versions are validated but not ordered. Compatibility checking supports a documented JSON-Schema subset and sanitized replays, not live tool execution. Paired replay controls observed cohort mix but cannot repair a stale or biased replay corpus. The normal approximation and Bonferroni look budget are transparent controls, not a substitute for a production experiment design. See [Method and limitations](docs/METHOD.md), [feature backlog](docs/BACKLOG.md), and [rotation progress](docs/PROGRESS.md).
 
 ## Repository map
 
 ```text
 promptharbor/core.py   Registry, evidence, routing, rollback
+promptharbor/replay.py Paired request replay and confidence evidence
 promptharbor/cli.py    Reproducible end-to-end simulation
 tests/                 Policy and behavior tests
 docs/                  Method, limitations, prioritized backlog

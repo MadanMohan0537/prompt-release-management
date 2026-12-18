@@ -29,5 +29,13 @@ jobs:
           assert compatibility['decision'] == 'block'
           assert compatibility['replay_total'] == 1
           assert compatibility['replay_failures'] == 1
+          paired = report['paired_replay_canary']
+          assert paired['acceptance_passed']
+          assert paired['live_unpaired_decision'] == 'rollback'
+          assert paired['mix_shift_control']['decision'] == 'continue'
+          assert paired['mix_shift_control']['paired_request_denominator'] == 40
+          assert paired['mix_shift_control']['unmatched_request_denominator'] == 0
+          assert paired['seeded_regression']['decision'] == 'rollback'
+          assert paired['seeded_regression']['observed_paired_drop'] == 0.2
           PY
 

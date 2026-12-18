@@ -37,6 +37,22 @@ blocked with 1 failure from 1 case. An unchanged-contract control is allowed.
 The threshold was fixed before execution: every seeded breaking change must
 block and the compatible control must pass.
 
+## Paired replay rule
+
+Every privacy-reviewed request key must produce exactly one stable and one
+candidate quality outcome. Duplicate versions fail closed; missing partners
+create an evidence hold rather than silently shrinking the cohort. At least 20
+complete pairs are required. PromptHarbor computes stable-minus-candidate
+quality per request, the mean paired drop, its standard error, and a one-sided
+95% lower bound. Rollback occurs only when that lower bound exceeds the fixed
+5% tolerated drop.
+
+The frozen mix-shift control contains 40 complete pairs. Unmatched live cohort
+means differ by 20 points and would roll back, but matched replay shows zero
+within-request drop and continues. A separate 40-pair fixture with a genuine
+20-point drop rolls back. These fixtures validate routing of evidence, not the
+privacy, freshness, or representativeness of a production replay corpus.
+
 ## Assumptions
 
 - The caller supplies trustworthy, comparable metric samples.
@@ -58,6 +74,8 @@ block and the compatible control must pass.
 - Narrow dependency scopes reduce retesting but can legitimize stale evidence when chosen incorrectly.
 - Compatibility supports only object properties, required fields, primitive types, and `additionalProperties: false`; it does not execute tools, resolve schema references, or prove semantic compatibility.
 - Replay quality depends on representative, privacy-reviewed historical calls; stale or sparse cases can miss real failures.
+- Paired analysis controls observed request mix only. It cannot correct replay-corpus selection bias, label error, model nondeterminism, or behavior changes outside stored requests.
+- Request identifiers must be pseudonymous and governed by consent, access, retention, and deletion policies; this reference implementation does not enforce those controls.
 
 ## Success criteria for this MVP
 
@@ -67,5 +85,6 @@ block and the compatible control must pass.
 - Inconclusive or undersized canaries do not roll back, and repeated looks cannot exceed the declared budget.
 - A seeded segment regression rolls back even when aggregate quality remains within tolerance, with cohort denominators preserved.
 - A renamed required tool argument blocks rollback in both static and replay checks, while an unchanged-contract control passes.
+- A traffic-mix shift does not trigger rollback on matched replay evidence, while a genuine seeded paired regression does.
 - The full decision trail exports without external services.
 
